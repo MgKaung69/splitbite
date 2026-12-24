@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   baht,
+  buildBreakdownText,
   computeComparison,
   computeSplit,
   getBillTotal,
@@ -155,6 +156,34 @@ describe('Thai Dinner demo', () => {
   })
 })
 
+describe('Zero-balance settlements', () => {
+  const shares = { kai: 15_000, may: 0, win: 12_000 }
+
+  test('a diner who owes nothing should not count as pending', () => {
+    const totals = getSettlementTotals(bill, shares, { win: true })
+    expect(totals.outstanding).toBe(0)
+    expect(totals.collected).toBe(12_000)
+    expect(totals.pendingCount).toBe(0)
+    expect(totals.debtors.map(friend => friend.id)).toEqual(['win'])
+  })
+
+  test('only the positive unpaid balance appears for payment', () => {
+    const totals = getSettlementTotals(bill, shares, {})
+    expect(totals.debtors.map(friend => friend.id)).toEqual(['win'])
+    expect(totals).toMatchObject({ outstanding: 12_000, collected: 0, pendingCount: 1 })
+  })
+
+  test('the copied breakdown shows no payment due rather than pending or paid', () => {
+    const state: SplitState = {
+      ...bill.initial,
+      assignments: { shrimp: ['win'], beer: ['kai'], rice: ['kai'] },
+    }
+    const text = buildBreakdownText(bill, state, {})
+    expect(text.split('\n')).toContain('- May: ฿0 (nothing owed)')
+    expect(text).toContain('Win owes Kai ฿120 (pending)')
+  })
+})
+
 // Each regression asserts the desired behavior. Remove .fails when fixing that bug.
 describe('Known bugs', () => {
   // The screen retains the same paid flags after editing a split.
@@ -172,11 +201,6 @@ describe('Known bugs', () => {
 
   test.fails('editing a bill should not rewrite an earlier payment', () => {
     expect(getSettlementTotals(bill, after.shares, paid).collected).toBe(9_000)
-  })
-
-  test.fails('a diner who owes nothing should not count as pending', () => {
-    const shares = { kai: 15_000, may: 0, win: 12_000 }
-    expect(getSettlementTotals(bill, shares, { win: true }).pendingCount).toBe(0)
   })
 
   // Three ฿100 dishes shared by all should cost exactly ฿100 per diner.
