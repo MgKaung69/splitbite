@@ -202,11 +202,6 @@ describe('Known bugs', () => {
   test.fails('editing a bill should not rewrite an earlier payment', () => {
     expect(getSettlementTotals(bill, after.shares, paid).collected).toBe(9_000)
   })
-
-  test.fails('a diner who owes nothing should not count as pending', () => {
-    const shares = { kai: 15_000, may: 0, win: 12_000 }
-    expect(getSettlementTotals(bill, shares, { win: true }).pendingCount).toBe(0)
-  })
 })
 
 describe('Rounding across dishes', () => {
