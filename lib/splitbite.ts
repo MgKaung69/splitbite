@@ -119,15 +119,20 @@ export function getBillTotal(scenario: Scenario) {
   return scenario.dishes.reduce((sum, dish) => sum + dish.priceSatang, 0)
 }
 
-/**
- * Splits an integer amount into `count` integer parts that sum exactly to the total.
- * Leftover satang go to the earliest parts, so the result is deterministic.
- */
-export function splitSatang(total: number, count: number): number[] {
-  if (count <= 0) return []
+// Work in integer minor units. Each leftover advances the turn by one diner.
+function splitMinorUnits(total: number, count: number, start: number) {
   const base = Math.floor(total / count)
   const remainder = total - base * count
-  return Array.from({ length: count }, (_, i) => base + (i < remainder ? 1 : 0))
+  const parts = Array.from({ length: count }, () => base)
+  for (let i = 0; i < remainder; i++) {
+    parts[(start + i) % count] += 1
+  }
+  return { parts, next: (start + remainder) % count }
+}
+
+/** A standalone split starts with the first participant. */
+export function splitSatang(total: number, count: number): number[] {
+  return count > 0 ? splitMinorUnits(total, count, 0).parts : []
 }
 
 function orderedIds(scenario: Scenario, ids: FriendId[]) {
@@ -166,18 +171,34 @@ export type SplitResult = {
   unassignedSatang: number
 }
 
+// Without a split state, everyone shares each dish (the equal comparison).
+// Keep a separate turn for each eligible group, reset for every receipt calculation.
+// getParticipants returns diners in table order, independent of the order they were tapped.
+function allocateDishes(scenario: Scenario, state?: SplitState) {
+  const everyone = scenario.friends.map(friend => friend.id)
+  const turns = new Map<string, number>()
+
+  return scenario.dishes.map(dish => {
+    const people = state ? getParticipants(scenario, state, dish) : everyone
+    if (people.length === 0) return { dish, people, parts: [] }
+
+    const group = JSON.stringify(people)
+    const { parts, next } = splitMinorUnits(dish.priceSatang, people.length, turns.get(group) ?? 0)
+    turns.set(group, next)
+    return { dish, people, parts }
+  })
+}
+
 export function computeSplit(scenario: Scenario, state: SplitState): SplitResult {
   const shares = Object.fromEntries(scenario.friends.map((f) => [f.id, 0])) as Record<FriendId, number>
   const lines = Object.fromEntries(scenario.friends.map((f) => [f.id, []])) as unknown as Record<FriendId, ShareLine[]>
   const emptyDishes: Dish[] = []
 
-  for (const dish of scenario.dishes) {
-    const people = getParticipants(scenario, state, dish)
+  for (const { dish, people, parts } of allocateDishes(scenario, state)) {
     if (people.length === 0) {
       emptyDishes.push(dish)
       continue
     }
-    const parts = splitSatang(dish.priceSatang, people.length)
     people.forEach((id, i) => {
       shares[id] += parts[i]
       lines[id].push({ dish, amount: parts[i], splitWith: people.length })
@@ -200,6 +221,7 @@ export function validateSplit(scenario: Scenario, state: SplitState) {
 export type DifferenceReason =
   | { kind: 'skipped'; category: Category }
   | { kind: 'not-ordered' }
+  | { kind: 'rounding' }
   | { kind: 'fewer-sharing'; sharedBy: number; tableSize: number }
 
 export type DifferenceLine = {
@@ -218,46 +240,26 @@ export type ComparisonRow = {
   lines: DifferenceLine[]
 }
 
-/**
- * Compares an even split of every dish across the table against the fair split.
- * Both sides are built dish by dish, so the per-dish deltas add up exactly to each person's difference.
- */
-/**
- * Equal portions of every dish across the whole table. Leftover satang rotate across
- * dishes instead of always landing on the first diner, so each person's total matches
- * `splitSatang(billTotal, tableSize)` exactly.
- */
+/** Equal portions in table order, indexed by dish. */
 export function getEqualPortions(scenario: Scenario): Record<string, number[]> {
-  const tableSize = scenario.friends.length
-  const portions: Record<string, number[]> = {}
-  let pointer = 0
-  for (const dish of scenario.dishes) {
-    const base = Math.floor(dish.priceSatang / tableSize)
-    const remainder = dish.priceSatang - base * tableSize
-    const parts = Array.from({ length: tableSize }, () => base)
-    for (let i = 0; i < remainder; i++) {
-      parts[(pointer + i) % tableSize] += 1
-    }
-    pointer = (pointer + remainder) % tableSize
-    portions[dish.id] = parts
-  }
-  return portions
+  return Object.fromEntries(allocateDishes(scenario).map(({ dish, parts }) => [dish.id, parts]))
 }
 
+/** Per-dish differences use the same allocations as the settlement screen. */
 export function computeComparison(scenario: Scenario, state: SplitState): ComparisonRow[] {
   const tableSize = scenario.friends.length
   const equalPortions = getEqualPortions(scenario)
+  const fairDishes = allocateDishes(scenario, state)
 
   return scenario.friends.map((friend, index) => {
     let equal = 0
     let fair = 0
     const lines: DifferenceLine[] = []
 
-    for (const dish of scenario.dishes) {
+    for (const { dish, people, parts } of fairDishes) {
       const equalPortion = equalPortions[dish.id][index]
-      const people = getParticipants(scenario, state, dish)
       const position = people.indexOf(friend.id)
-      const fairPortion = position === -1 ? 0 : splitSatang(dish.priceSatang, people.length)[position]
+      const fairPortion = position === -1 ? 0 : parts[position]
 
       equal += equalPortion
       fair += fairPortion
@@ -271,7 +273,9 @@ export function computeComparison(scenario: Scenario, state: SplitState): Compar
           ? { kind: 'skipped', category: dish.category }
           : status === 'out'
             ? { kind: 'not-ordered' }
-            : { kind: 'fewer-sharing', sharedBy: people.length, tableSize }
+            : people.length === tableSize
+              ? { kind: 'rounding' }
+              : { kind: 'fewer-sharing', sharedBy: people.length, tableSize }
       lines.push({ dish, delta, reason })
     }
 
