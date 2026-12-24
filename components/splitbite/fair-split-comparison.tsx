@@ -176,7 +176,9 @@ function ExplanationLine({ line }: { line: DifferenceLine }) {
       ? `Skipped · ${getCategoryLabel(reason.category)}`
       : reason.kind === 'not-ordered'
         ? "Didn't have this"
-        : `Shared by ${reason.sharedBy}, not ${reason.tableSize}`
+        : reason.kind === 'rounding'
+          ? 'Rounding adjustment'
+          : `Shared by ${reason.sharedBy}, not ${reason.tableSize}`
 
   return (
     <li className="flex items-center gap-2.5 rounded-2xl bg-background px-3 py-2 text-xs">

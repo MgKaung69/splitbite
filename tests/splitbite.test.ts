@@ -178,7 +178,9 @@ describe('Known bugs', () => {
     const shares = { kai: 15_000, may: 0, win: 12_000 }
     expect(getSettlementTotals(bill, shares, { win: true }).pendingCount).toBe(0)
   })
+})
 
+describe('Rounding across dishes', () => {
   // Three ฿100 dishes shared by all should cost exactly ฿100 per diner.
   const shared = { ...bill, dishes: bill.dishes.map(dish => ({ ...dish, priceSatang: 10_000 })) }
   const comparison = computeComparison(shared, shared.initial)
@@ -187,7 +189,69 @@ describe('Known bugs', () => {
     expect(comparison.map(row => row.equal)).toEqual([10_000, 10_000, 10_000])
   })
 
-  test.fails('fair and equal totals should agree when everyone shares every dish', () => {
+  test('fair and equal totals should agree when everyone shares every dish', () => {
     expect(comparison.map(row => row.fair)).toEqual([10_000, 10_000, 10_000])
+  })
+
+  test('settlement and comparison use the same amounts and show no false savings', () => {
+    const split = computeSplit(shared, shared.initial)
+    expect(split.shares).toEqual({ kai: 10_000, may: 10_000, win: 10_000 })
+    for (const row of comparison) {
+      expect(row.fair).toBe(split.shares[row.friend.id])
+      expect(row.saved).toBe(0)
+      expect(row.lines).toEqual([])
+    }
+  })
+
+  test('two leftovers per dish rotate without charging anyone twice on one dish', () => {
+    const tiny = { ...bill, dishes: bill.dishes.map(dish => ({ ...dish, priceSatang: 2 })) }
+    const { lines } = computeSplit(tiny, tiny.initial)
+    expect(lines.kai.map(line => line.amount)).toEqual([1, 1, 0])
+    expect(lines.may.map(line => line.amount)).toEqual([1, 0, 1])
+    expect(lines.win.map(line => line.amount)).toEqual([0, 1, 1])
+  })
+
+  test('an excluded diner receives a remainder only on the manually restored dish', () => {
+    const seafood = {
+      ...bill,
+      dishes: bill.dishes.map(dish => ({ ...dish, category: 'seafood' as const, priceSatang: 101 })),
+    }
+    const skipped = toggleExclusion(seafood.initial, 'may', 'seafood', seafood.dishes)
+    const restored = toggleParticipant(skipped, seafood.dishes[1], 'may')
+    const { lines, shares } = computeSplit(seafood, restored)
+
+    // Kai and Win take turns on the two dishes they share without May.
+    expect(lines.kai.map(line => line.amount)).toEqual([51, 34, 50])
+    expect(lines.may).toEqual([{ dish: seafood.dishes[1], amount: 34, splitWith: 3 }])
+    expect(lines.win.map(line => line.amount)).toEqual([50, 33, 51])
+    expect(shares).toEqual({ kai: 135, may: 34, win: 134 })
+  })
+
+  test('interleaved groups keep their turns regardless of assignment order', () => {
+    const receipt = { ...bill, dishes: bill.dishes.map(dish => ({ ...dish, priceSatang: 101 })) }
+    const state: SplitState = {
+      ...bill.initial,
+      assignments: { shrimp: ['win', 'may'], beer: ['kai', 'win'], rice: ['may', 'win'] },
+    }
+    const split = computeSplit(receipt, state)
+    expect(split.shares).toEqual({ kai: 51, may: 101, win: 151 })
+    expect(split.lines.win.map(line => line.amount)).toEqual([50, 50, 51])
+    expect(computeSplit(receipt, state)).toEqual(split)
+    const rows = computeComparison(receipt, state)
+    expect(computeComparison(receipt, state)).toEqual(rows)
+    for (const row of rows) {
+      expect(row.fair).toBe(split.shares[row.friend.id])
+      expect(row.lines.reduce((sum, line) => sum + line.delta, 0)).toBe(row.fair - row.equal)
+    }
+  })
+
+  test('a full-table dish can differ only by rounding when earlier groups differ', () => {
+    const state: SplitState = {
+      ...shared.initial,
+      assignments: { shrimp: ['kai'], beer: everyone, rice: everyone },
+    }
+    const rows = computeComparison(shared, state)
+    const beerDifference = rows.find(row => row.friend.id === 'kai')?.lines.find(line => line.dish.id === 'beer')
+    expect(beerDifference).toMatchObject({ delta: 1, reason: { kind: 'rounding' } })
   })
 })
