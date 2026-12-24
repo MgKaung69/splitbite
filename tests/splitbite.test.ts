@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   baht,
+  buildBreakdownText,
   computeComparison,
   computeSplit,
   getBillTotal,
@@ -152,6 +153,34 @@ describe('Thai Dinner demo', () => {
     const totals = getSettlementTotals(dinner, shares, {})
     expect(totals.debtors.map(friend => friend.id)).toEqual(['may', 'win'])
     expect(totals).toMatchObject({ outstanding: 36_000, collected: 0, pendingCount: 2 })
+  })
+})
+
+describe('Zero-balance settlements', () => {
+  const shares = { kai: 15_000, may: 0, win: 12_000 }
+
+  test('a diner who owes nothing should not count as pending', () => {
+    const totals = getSettlementTotals(bill, shares, { win: true })
+    expect(totals.outstanding).toBe(0)
+    expect(totals.collected).toBe(12_000)
+    expect(totals.pendingCount).toBe(0)
+    expect(totals.debtors.map(friend => friend.id)).toEqual(['win'])
+  })
+
+  test('only the positive unpaid balance appears for payment', () => {
+    const totals = getSettlementTotals(bill, shares, {})
+    expect(totals.debtors.map(friend => friend.id)).toEqual(['win'])
+    expect(totals).toMatchObject({ outstanding: 12_000, collected: 0, pendingCount: 1 })
+  })
+
+  test('the copied breakdown shows no payment due rather than pending or paid', () => {
+    const state: SplitState = {
+      ...bill.initial,
+      assignments: { shrimp: ['win'], beer: ['kai'], rice: ['kai'] },
+    }
+    const text = buildBreakdownText(bill, state, {})
+    expect(text.split('\n')).toContain('- May: ฿0 (nothing owed)')
+    expect(text).toContain('Win owes Kai ฿120 (pending)')
   })
 })
 

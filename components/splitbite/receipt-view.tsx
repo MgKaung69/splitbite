@@ -75,7 +75,11 @@ export function ReceiptView({ scenario, state, shares, paid, onEdit }: ReceiptVi
             <li key={friend.id} className="flex items-center gap-3">
               <Avatar friend={friend} size="sm" decorative className="ring-2" />
               <span className="flex-1 font-medium">{friend.name}</span>
-              <StatusPill label={friend.id === payerId ? 'Paid bill' : paid[friend.id] ? 'Paid' : 'Pending'} />
+              {friend.id !== payerId && shares[friend.id] === 0 ? (
+                <span className="text-xs text-muted-foreground">Nothing owed</span>
+              ) : (
+                <StatusPill label={friend.id === payerId ? 'Paid bill' : paid[friend.id] ? 'Paid' : 'Pending'} />
+              )}
               <span className="w-20 text-right font-semibold tabular-nums">{formatBaht(shares[friend.id])}</span>
             </li>
           ))}

@@ -330,7 +330,7 @@ export function toggleParticipant(state: SplitState, dish: Dish, friendId: Frien
 export type PaidState = Partial<Record<FriendId, boolean>>
 
 export function getSettlementTotals(scenario: Scenario, shares: Record<FriendId, number>, paid: PaidState) {
-  const debtors = scenario.friends.filter((f) => f.id !== scenario.payerId)
+  const debtors = scenario.friends.filter((f) => f.id !== scenario.payerId && shares[f.id] > 0)
   let outstanding = 0
   let collected = 0
   for (const friend of debtors) {
@@ -356,6 +356,7 @@ export function buildBreakdownText(scenario: Scenario, state: SplitState, paid: 
   const personLines = scenario.friends.map((friend) => {
     const share = formatBaht(split.shares[friend.id])
     if (friend.id === payer.id) return `- ${friend.name}: ${share} (paid the bill)`
+    if (split.shares[friend.id] === 0) return `- ${friend.name}: ${share} (nothing owed)`
     return `- ${friend.name} owes ${payer.name} ${share}${paid[friend.id] ? ' (marked as paid)' : ' (pending)'}`
   })
 
