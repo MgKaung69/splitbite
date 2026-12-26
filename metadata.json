@@ -1,0 +1,6 @@
+{
+  "name": "SplitBite",
+  "description": "A playful, fair social restaurant bill-splitting app with custom illustrated animal characters, Pass the Plate mode, interactive receipts, and private payment requests.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
